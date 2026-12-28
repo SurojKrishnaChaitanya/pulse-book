@@ -39,6 +39,20 @@ export async function findUserById(
   return query.lean<IUser>().exec();
 }
 
+export async function findUsersByIds(
+  ids: readonly Types.ObjectId[],
+  session?: ClientSession,
+): Promise<IUser[]> {
+  if (ids.length === 0) {
+    return [];
+  }
+  const query = User.find({ _id: { $in: [...ids] } });
+  if (session) {
+    query.session(session);
+  }
+  return query.lean<IUser[]>().exec();
+}
+
 export async function createUser(data: CreateUserData, session?: ClientSession): Promise<IUser> {
   if (session) {
     const [created] = await User.create([data], { session });

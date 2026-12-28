@@ -1,10 +1,13 @@
 import mongoose from 'mongoose';
 import { connectMongo, disconnectMongo } from '../../config/db.js';
 import { loadDotenvIfPresent } from '../../config/env.js';
-// Register all Phase 1 models so globalSetup creates all indexes.
+// Register all models so globalSetup creates all indexes.
 import '../../models/user.model.js';
 import '../../models/refreshToken.model.js';
 import '../../models/doctorProfile.model.js';
+import '../../models/availabilityRule.model.js';
+import '../../models/scheduleOverride.model.js';
+import '../../models/booking.model.js';
 import '../../models/auditLog.model.js';
 
 export function resolveTestMongoUri(): string {

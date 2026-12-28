@@ -7,6 +7,17 @@ export type RegisterableRole = (typeof REGISTERABLE_ROLES)[number];
 export const VERIFICATION = ['PENDING', 'VERIFIED', 'REJECTED', 'SUSPENDED'] as const;
 export type VerificationStatus = (typeof VERIFICATION)[number];
 
+export const BOOKING_STATUSES = [
+  'HELD',
+  'CONFIRMED',
+  'EXPIRED',
+  'CANCELLED',
+  'COMPLETED',
+  'NO_SHOW',
+] as const;
+export type BookingStatus = (typeof BOOKING_STATUSES)[number];
+export const ACTIVE_STATUSES: BookingStatus[] = ['HELD', 'CONFIRMED'];
+
 export const AUDIT_ACTIONS = [
   'USER_REGISTERED',
   'REFRESH_TOKEN_REUSE_DETECTED',
@@ -47,6 +58,67 @@ export interface UserDto {
 export interface AuthDto {
   user: UserDto;
   accessToken: string;
+}
+
+export interface DoctorDto {
+  doctorId: string;
+  fullName: string;
+  specialty: string;
+  bio: string;
+  timezone: string;
+  verificationStatus: VerificationStatus;
+}
+
+export interface TimeWindowDto {
+  startTime: string;
+  endTime: string;
+  slotDurationMinutes: number;
+  bufferMinutes: number;
+}
+
+export interface RuleDto extends TimeWindowDto {
+  id: string;
+  dayOfWeek: number;
+}
+
+export interface OverrideDto {
+  id: string;
+  date: string;
+  isUnavailable: boolean;
+  windows: TimeWindowDto[];
+  reason?: string;
+}
+
+export interface BookingDto {
+  id: string;
+  doctorId: string;
+  patientId: string;
+  startTime: string;
+  endTime: string;
+  status: BookingStatus;
+  holdExpiresAt: string;
+  doctorDate: string;
+  visitReason?: string;
+  cancellationReason?: string;
+  createdAt: string;
+  serverTime: string;
+}
+
+export interface OverrideResultDto {
+  overrides: OverrideDto[];
+  conflictingBookings: BookingDto[];
+}
+
+export interface SlotItemDto {
+  startTime: string;
+  endTime: string;
+  doctorDate: string;
+}
+
+export interface SlotsDto {
+  doctorId: string;
+  doctorTimezone: string;
+  slots: SlotItemDto[];
 }
 
 export interface AccessTokenPayload {

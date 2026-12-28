@@ -14,6 +14,9 @@ import { requestIdMiddleware } from './middlewares/requestId.js';
 import { createHealthRouter } from './routes/health.routes.js';
 import { createApiRouter } from './routes/index.js';
 import { createAuthService } from './services/auth.service.js';
+import { createAvailabilityService } from './services/availability.service.js';
+import { createDoctorService } from './services/doctor.service.js';
+import { createSlotService } from './services/slot.service.js';
 import { type Clock, systemClock } from './utils/clock.js';
 
 export interface AppDeps {
@@ -73,12 +76,18 @@ export function createApp(deps: AppDeps): Express {
   app.use(API_V1_PREFIX, rateLimiters.global);
 
   const authService = createAuthService({ env, clock });
+  const doctorService = createDoctorService();
+  const availabilityService = createAvailabilityService({ clock });
+  const slotService = createSlotService({ env, clock });
 
   app.use(
     API_V1_PREFIX,
     createApiRouter({
       env,
       authService,
+      doctorService,
+      availabilityService,
+      slotService,
       authRateLimiter: rateLimiters.auth,
     }),
   );

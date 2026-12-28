@@ -54,6 +54,20 @@ function mapMongoDuplicateError(err: MongoDuplicateKeyError): AppError {
   if (msg.includes('uniq_doctor_user')) {
     return new AppError(409, 'DUPLICATE_RESOURCE', 'A doctor profile already exists for this user.');
   }
+  if (msg.includes('uniq_doctor_day_start')) {
+    return new AppError(
+      409,
+      'AVAILABILITY_OVERLAP',
+      'An availability rule already starts at this day and time.',
+    );
+  }
+  if (msg.includes('uniq_doctor_override_date')) {
+    return new AppError(
+      409,
+      'DUPLICATE_RESOURCE',
+      'A schedule override already exists for one or more of these dates.',
+    );
+  }
   return new AppError(409, 'DUPLICATE_RESOURCE', 'A resource with the same unique key already exists.');
 }
 

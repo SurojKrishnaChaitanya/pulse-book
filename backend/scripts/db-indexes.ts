@@ -6,6 +6,9 @@ import { createLogger } from '../src/config/logger.js';
 import '../src/models/user.model.js';
 import '../src/models/refreshToken.model.js';
 import '../src/models/doctorProfile.model.js';
+import '../src/models/availabilityRule.model.js';
+import '../src/models/scheduleOverride.model.js';
+import '../src/models/booking.model.js';
 import '../src/models/auditLog.model.js';
 
 async function main(): Promise<void> {
