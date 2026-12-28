@@ -1,0 +1,16 @@
+node_modules/
+dist/
+build/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
+playwright-report/
+test-results/
+load-tests/.data/
+.DS_Store
+PLAN.md
+Project(1).md
+build.md
