@@ -12,7 +12,8 @@
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "db:indexes": "tsx scripts/db-indexes.ts",
-    "seed:admin": "tsx scripts/seed-admin.ts"
+    "seed:admin": "tsx scripts/seed-admin.ts",
+    "verify:duplicates": "tsx scripts/verify-duplicates.ts"
   },
   "dependencies": {
     "argon2": "^0.44.0",

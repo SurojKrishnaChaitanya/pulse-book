@@ -35,3 +35,52 @@ export function paginateById<T extends { _id: Types.ObjectId }>(
     nextCursor: last ? encodeCursor(last._id.toString()) : null,
   };
 }
+
+export interface DateIdCursor {
+  date: Date;
+  id: string;
+}
+
+export function encodeDateIdCursor(date: Date, id: string): string {
+  return Buffer.from(JSON.stringify({ t: date.toISOString(), id }), 'utf8').toString('base64url');
+}
+
+export function decodeDateIdCursor(cursor: string | undefined): DateIdCursor | undefined {
+  if (!cursor || cursor.trim().length === 0) {
+    return undefined;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+  } catch {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid pagination cursor.');
+  }
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid pagination cursor.');
+  }
+  const record = parsed as { t?: unknown; id?: unknown };
+  if (typeof record.t !== 'string' || typeof record.id !== 'string') {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid pagination cursor.');
+  }
+  const dateMs = Date.parse(record.t);
+  if (Number.isNaN(dateMs) || !Types.ObjectId.isValid(record.id)) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid pagination cursor.');
+  }
+  return { date: new Date(dateMs), id: record.id };
+}
+
+export function paginateByDateId<T extends { _id: Types.ObjectId }>(
+  items: readonly T[],
+  limit: number,
+  getDate: (item: T) => Date,
+): { page: T[]; nextCursor: string | null } {
+  if (items.length <= limit) {
+    return { page: [...items], nextCursor: null };
+  }
+  const page = items.slice(0, limit);
+  const last = page[page.length - 1];
+  return {
+    page,
+    nextCursor: last ? encodeDateIdCursor(getDate(last), last._id.toString()) : null,
+  };
+}

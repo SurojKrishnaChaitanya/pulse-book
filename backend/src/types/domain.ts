@@ -121,6 +121,27 @@ export interface SlotsDto {
   slots: SlotItemDto[];
 }
 
+export interface AuditLogDto {
+  id: string;
+  actorId: string | null;
+  actorRole: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  fromStatus?: string;
+  toStatus?: string;
+  requestId?: string;
+  createdAt: string;
+}
+
+export interface MetricsDto {
+  bookingsByStatus: Record<BookingStatus, number>;
+  holdConversionRate: number;
+  cancellationRate: number;
+  verifiedDoctors: number;
+  pendingDoctors: number;
+}
+
 export interface AccessTokenPayload {
   sub: string;
   role: Role;

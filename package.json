@@ -21,7 +21,8 @@
     "test:unit": "npm run test:unit --workspace=backend",
     "test:integration": "npm run test:integration --workspace=backend",
     "db:indexes": "npm run db:indexes --workspace=backend",
-    "seed:admin": "npm run seed:admin --workspace=backend"
+    "seed:admin": "npm run seed:admin --workspace=backend",
+    "verify:duplicates": "npm run verify:duplicates --workspace=backend"
   },
   "devDependencies": {
     "eslint": "^10.0.0",

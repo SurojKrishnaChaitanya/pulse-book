@@ -1,5 +1,5 @@
 import type { RequestHandler } from 'express';
-import { rateLimit } from 'express-rate-limit';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import type { Redis } from 'ioredis';
 import { RedisStore, type RedisReply } from 'rate-limit-redis';
 import type { AppEnv } from '../config/env.js';
@@ -34,6 +34,7 @@ function rateLimitHandler(): RequestHandler {
 export interface RateLimiters {
   global: RequestHandler;
   auth: RequestHandler;
+  booking: RequestHandler;
 }
 
 export function createRateLimiters(redis: Redis, env: AppEnv): RateLimiters {
@@ -59,5 +60,16 @@ export function createRateLimiters(redis: Redis, env: AppEnv): RateLimiters {
     handler: rateLimitHandler(),
   });
 
-  return { global, auth };
+  const booking = rateLimit({
+    windowMs: env.RATE_LIMIT_WINDOW_MS,
+    limit: env.RATE_LIMIT_BOOKING_MAX,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    passOnStoreError: false,
+    keyGenerator: (req) => req.user?.sub ?? ipKeyGenerator(req.ip ?? '127.0.0.1'),
+    store: createRedisStore(redis, keys.rateLimit('booking')),
+    handler: rateLimitHandler(),
+  });
+
+  return { global, auth, booking };
 }

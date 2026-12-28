@@ -99,6 +99,30 @@ export async function bumpDoctorBookingSeq(
     .exec();
 }
 
+export async function bumpVerifiedDoctorBookingSeq(
+  userId: string | Types.ObjectId,
+  session: ClientSession,
+): Promise<IDoctorProfile | null> {
+  return DoctorProfile.findOneAndUpdate(
+    { userId, verificationStatus: 'VERIFIED' },
+    { $inc: { bookingSeq: 1 } },
+    { session, returnDocument: 'after' },
+  )
+    .lean<IDoctorProfile>()
+    .exec();
+}
+
+export async function countDoctorsByVerificationStatus(): Promise<{
+  verifiedDoctors: number;
+  pendingDoctors: number;
+}> {
+  const [verifiedDoctors, pendingDoctors] = await Promise.all([
+    DoctorProfile.countDocuments({ verificationStatus: 'VERIFIED' }).exec(),
+    DoctorProfile.countDocuments({ verificationStatus: 'PENDING' }).exec(),
+  ]);
+  return { verifiedDoctors, pendingDoctors };
+}
+
 export async function updateDoctorVerificationStatus(
   userId: string | Types.ObjectId,
   status: VerificationStatus,

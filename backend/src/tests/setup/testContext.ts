@@ -6,7 +6,11 @@ import { connectMongo, disconnectMongo, pingMongo } from '../../config/db.js';
 import { loadEnv, type AppEnv } from '../../config/env.js';
 import { createLogger } from '../../config/logger.js';
 import { connectRedis, createRedisClient, disconnectRedis, pingRedis } from '../../config/redis.js';
+import type { AuditWriter } from '../../services/booking.service.js';
+import type { SlotLockService } from '../../services/lock.service.js';
+import type { EventPublisher } from '../../sockets/eventPublisher.js';
 import { type Clock, systemClock } from '../../utils/clock.js';
+import type { JobScheduler } from '../../workers/jobScheduler.js';
 import { assertTestDatabaseName, resolveTestMongoUri } from './globalSetup.js';
 
 export const TEST_REDIS_PREFIX = 'pb:test:';
@@ -14,8 +18,10 @@ export const TEST_ORIGIN = 'http://localhost:5173';
 
 export interface TestEnvOverrides {
   HOLD_TTL_SECONDS?: string;
+  CANCELLATION_WINDOW_MINUTES?: string;
   RATE_LIMIT_GLOBAL_MAX?: string;
   RATE_LIMIT_AUTH_MAX?: string;
+  RATE_LIMIT_BOOKING_MAX?: string;
   RATE_LIMIT_WINDOW_MS?: string;
   JWT_ACCESS_TTL?: string;
   REFRESH_TOKEN_TTL_DAYS?: string;
@@ -44,10 +50,11 @@ export function buildTestEnv(overrides: TestEnvOverrides = {}): AppEnv {
     TRUST_PROXY: '0',
     LOG_LEVEL: 'silent',
     HOLD_TTL_SECONDS: overrides.HOLD_TTL_SECONDS ?? '300',
+    CANCELLATION_WINDOW_MINUTES: overrides.CANCELLATION_WINDOW_MINUTES ?? '120',
     RATE_LIMIT_WINDOW_MS: overrides.RATE_LIMIT_WINDOW_MS ?? '60000',
     RATE_LIMIT_GLOBAL_MAX: overrides.RATE_LIMIT_GLOBAL_MAX ?? '1000',
     RATE_LIMIT_AUTH_MAX: overrides.RATE_LIMIT_AUTH_MAX ?? '100',
-    RATE_LIMIT_BOOKING_MAX: '100',
+    RATE_LIMIT_BOOKING_MAX: overrides.RATE_LIMIT_BOOKING_MAX ?? '200',
   });
 }
 
@@ -101,11 +108,18 @@ export async function createEphemeralTestApp(options: {
   clock?: Clock;
   checkMongo?: () => Promise<boolean>;
   checkRedis?: () => Promise<boolean>;
+  lockService?: SlotLockService;
+  eventPublisher?: EventPublisher;
+  jobScheduler?: JobScheduler;
+  auditWriter?: AuditWriter;
+  skipRedisConnect?: boolean;
 }): Promise<{ env: AppEnv; redis: Redis; app: Express; close: () => Promise<void> }> {
   const env = buildTestEnv(options.envOverrides);
   const logger = createLogger({ level: 'silent', nodeEnv: 'test' });
   const redis = createRedisClient(env.REDIS_URL, logger);
-  await connectRedis(redis, logger);
+  if (!options.skipRedisConnect) {
+    await connectRedis(redis, logger);
+  }
 
   const app = createApp({
     env,
@@ -114,6 +128,10 @@ export async function createEphemeralTestApp(options: {
     checkMongo: options.checkMongo ?? pingMongo,
     checkRedis: options.checkRedis ?? (() => pingRedis(redis)),
     clock: options.clock ?? systemClock,
+    ...(options.lockService !== undefined ? { lockService: options.lockService } : {}),
+    ...(options.eventPublisher !== undefined ? { eventPublisher: options.eventPublisher } : {}),
+    ...(options.jobScheduler !== undefined ? { jobScheduler: options.jobScheduler } : {}),
+    ...(options.auditWriter !== undefined ? { auditWriter: options.auditWriter } : {}),
   });
 
   // Only closes the ephemeral Redis client so the shared suite MongoDB connection stays alive.
