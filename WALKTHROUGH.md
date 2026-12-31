@@ -1,6 +1,6 @@
 # PulseBook — Codebase & Interview Walkthrough
 
-This guide covers every **completed** phase of PulseBook (**Phase 1, Phase 2, Phase 3, and Phase 4**). Everything described as built has been verified directly against the current source files and test suite. Anything planned for Phases 5–7 is explicitly marked **"Not built yet"**.
+This guide covers every **completed** phase of PulseBook (**Phase 1 through Phase 5**). Everything described as built has been verified directly against the current source files and test suite. Anything planned for Phases 6–7 is explicitly marked **"Not built yet"**.
 
 > Note: On disk, the technical specification file is currently named `Project (1).md` (referenced as `Project.md` in `PLAN.md` and `build.md`).
 
@@ -34,7 +34,8 @@ flowchart LR
   SVC -->|"after commit"| WS
   W -->|"after commit"| WS
   WS <-->|"pub/sub adapter"| R
-  FE["React + Vite Frontend (Not built yet - Phase 5)"] -.->|"placeholder package.json only"| API
+  FE["React 19 + Vite SPA (frontend/src/)"] -->|"HTTP /api/v1 (Vite proxy in dev)"| API
+  FE <-->|"Socket.io + access token"| WS
 ```
 
 ### What is built so far
@@ -44,8 +45,8 @@ flowchart LR
 | **Phase 1**: Foundation, Auth & RBAC | Completed & signed off | npm workspaces, strict TypeScript (`~6.0`), ESLint 10, Prettier, Zod env validation, `app.ts` / `server.ts` split with graceful shutdown, Pino logging + `x-request-id`, `AppError` + standard response envelope, `/health` & `/ready`, Helmet, CORS, Redis-backed rate limiting, `User` / `RefreshToken` / `DoctorProfile` / `AuditLog` models, register/login/refresh/logout/me, refresh rotation + reuse detection, RBAC (`authenticate` & `requireRole`), `db:indexes`, `seed:admin`, Vitest setup with real MongoDB/Redis isolation. |
 | **Phase 2**: Doctor Profiles, Availability & Slot Engine | Completed & signed off | `AvailabilityRule`, `ScheduleOverride`, and `Booking` (read path + all 6 indexes) models, doctor profile read/update, admin doctor list + audited verification, availability rule CRUD serialized by `bookingSeq` with overlap rejection, schedule override CRUD with `conflictingBookings` reporting, pure Luxon DST-safe `slotEngine.ts`, doctor discovery & `GET /doctors/:doctorId/slots`. |
 | **Phase 3**: High-Concurrency Booking Core | Completed & signed off | Redis slot lock (`SET NX EX` + compare-and-delete Lua), Redis-backed idempotency service + booking-level crash recovery, pure `bookingStateMachine.ts`, transactional `hold`/`confirm`/`cancel`/`complete`/`no-show`/`expireHold` with `bookingSeq` guard and lazy expiry, role-scoped booking queries, admin audit log & metrics endpoints, `verify:duplicates` script. |
-| **Phase 4**: Background Workers & Real-Time Sync | Automated complete, awaiting human sign-off | BullMQ queues (`hold-expiry`, `reminders`, `maintenance` sweeper via `upsertJobScheduler`), all 3 workers with retries/backoff and graceful shutdown, Nodemailer transport (Ethereal in dev, in-memory in tests), Socket.io server with JWT handshake auth, room validation (max 10 rooms), `@socket.io/redis-adapter`, real `createSocketEventPublisher` and `createBullJobScheduler` wired into `server.ts`. |
-| **Phase 5**: React frontend & Playwright E2E | **Not built yet** | `frontend/package.json` is a placeholder only. |
+| **Phase 4**: Background Workers & Real-Time Sync | Completed & signed off | BullMQ queues (`hold-expiry`, `reminders`, `maintenance` sweeper via `upsertJobScheduler`), all 3 workers with retries/backoff and graceful shutdown, Nodemailer transport (Ethereal in dev, in-memory in tests), Socket.io server with JWT handshake auth, room validation (max 10 rooms), `@socket.io/redis-adapter`, real `createSocketEventPublisher` and `createBullJobScheduler` wired into `server.ts`. |
+| **Phase 5**: React Frontend & Playwright E2E | Automated complete, awaiting human sign-off | React 19 + Vite 8 + React Router 8 + TanStack Query 5 + Tailwind v4 SPA with in-memory access token, single-flight + Web Locks refresh, Patient/Doctor/Admin role-guarded dashboards, keyboard-accessible timezone-aware slot picker, server-offset countdown restored across reloads, live Socket.io updates, 4 frontend unit test files, and 5 Playwright E2E tests (Chromium, 1 worker, `pulsebook_e2e_test`). |
 | **Phase 6**: k6 load tests & `.explain()` benchmarks | **Not built yet** | Neither `load-tests/`, `seed-load.ts`, nor `bench-explain.ts` exist yet. |
 | **Phase 7**: GitHub Actions CI & deployment docs | **Not built yet** | `docker-compose.yml` exists for future CI; `.github/workflows/ci.yml` and `docs/deployment.md` are not built yet. |
 
@@ -232,6 +233,25 @@ Every HTTP request enters Express in `backend/src/app.ts` (`createApp`) and pass
 
 ---
 
+### Phase 5 Flows
+
+#### Flow 5A: In-Memory Auth Bootstrap & Single-Flight Refresh
+1. **Boot** — `AuthProvider` (`frontend/src/features/auth/AuthContext.tsx`) calls `refreshAccessToken()` (`frontend/src/api/http.ts`) on mount. The `HttpOnly` `pb_refresh` cookie is sent automatically via `withCredentials: true` through the Vite `/api` proxy.
+2. **Single-flight + Web Locks** — if multiple API calls receive `401` concurrently, they share one `refreshPromise`. Across tabs, `navigator.locks.request('pulsebook-auth-refresh', ...)` serializes refreshes so two tabs never race with the same rotated cookie and trigger `REFRESH_TOKEN_REUSED`.
+3. **Storage** — the returned JWT `accessToken` is kept strictly in a module variable (`let accessToken`), never in `localStorage` or `sessionStorage`.
+
+#### Flow 5B: Patient Slot Discovery, Live Sync, Hold, Countdown & Confirm
+1. **Discovery** — `DoctorSlotsPage` (`frontend/src/features/slots/DoctorSlotsPage.tsx`) fetches verified doctor details + slots via TanStack Query using the browser's IANA timezone (`useViewerTimezone`). Each slot button displays viewer-local time (and clinic time if different) with arrow-key navigation across the grid.
+2. **Live updates** — `useSlotRoom` (`frontend/src/hooks/useSlotRoom.ts`) opens a Socket.io connection with `{ auth: { token } }`, joins `doctor:{doctorId}:{doctorDate}` for visible dates, removes slots immediately on `slot:held`/`slot:confirmed`, invalidates/refetches on `slot:released` or reconnect, and updates the expired-hold banner immediately if the active hold expires via socket.
+3. **Hold & reload recovery** — clicking a slot calls `holdBookingApi` with a fresh `crypto.randomUUID()` `Idempotency-Key`. `CountdownTimer` (`frontend/src/components/CountdownTimer.tsx`) uses `computeServerOffsetMs(booking.serverTime)` so client clock skew cannot break the timer. Reloading restores the active `HELD` booking from `GET /api/v1/bookings?status=HELD`.
+
+#### Flow 5C: Doctor & Admin Role-Guarded Workflows
+- `RequireAuth` (`frontend/src/components/RequireAuth.tsx`) redirects unauthenticated users to `/login` and redirects wrong roles to their own home route (`homePathForRole` in `Layout.tsx`).
+- **Doctor:** `/doctor` (`DoctorDashboardPage.tsx`) edits clinic profile/timezone, weekly rules, and date overrides (surfacing `conflictingBookings` without auto-cancelling). `/doctor/schedule` (`DoctorSchedulePage.tsx`) cancels, completes, or marks no-show.
+- **Admin:** `/admin/doctors` (`AdminDoctorsPage.tsx`) verifies/rejects/suspends doctors; `/admin/bookings` (`AdminBookingsPage.tsx`) override-cancels with a required reason; `/admin/audit-logs` and `/admin/metrics` display immutable history and aggregates.
+
+---
+
 ## 3. Key Design Decisions
 
 ### Decision 1: Opaque hashed refresh tokens with rotation & family reuse detection (Phase 1)
@@ -415,7 +435,8 @@ All test names below match the actual `it('...')` descriptions in `backend/src/t
 - `.env.example` — template of environment variable names and non-secret defaults.
 - `docker-compose.yml` — MongoDB `rs0` + Redis definition for future CI only (not run locally).
 - `PLAN.md` / `Project (1).md` / `build.md` / `WALKTHROUGH.md` — roadmap, technical spec, live tracker, and this study guide.
-- `frontend/package.json` — placeholder workspace only (**React app Not built yet — Phase 5**).
+- `frontend/` — complete React 19 + Vite 8 + Tailwind v4 SPA (`src/api/*`, `src/lib/*`, `src/hooks/*`, `src/components/*`, `src/features/{auth,doctors,slots,bookings,doctor-dashboard,admin}/*`, `src/tests/*`, `e2e/*`).
+- `backend/scripts/e2e-server.ts` — isolated E2E backend launcher (`pulsebook_e2e_test`, `pb:e2e_test:`, port `4010`, `HOLD_TTL_SECONDS=4`).
 
 ### Backend entry, config & scripts
 - `backend/src/server.ts` — connects MongoDB & Redis, starts HTTP listener, handles graceful `SIGINT`/`SIGTERM` shutdown.
@@ -526,6 +547,13 @@ Try answering each question out loud before checking the answers at the bottom.
 28. Why does Socket.io use `@socket.io/redis-adapter` even when Phase 4 runs a single Node process?
 29. What is the required graceful shutdown order, and why does it matter?
 
+### Phase 5: React Frontend
+30. Why is the access token stored in a JavaScript module variable instead of `localStorage`?
+31. Why does `http.ts` combine an in-memory `refreshPromise` with the Web Locks API?
+32. How does `CountdownTimer` stay accurate when the user's laptop clock is wrong by 2 minutes?
+33. Why does the frontend **patch** React Query cache on `slot:held` / `slot:confirmed` but **refetch** on `slot:released` and socket reconnect?
+34. Why did `DoctorSlotsPage` need `activeHoldRef` inside `handleSlotReleased`?
+
 ---
 
 ### Answers
@@ -559,3 +587,8 @@ Try answering each question out loud before checking the answers at the bottom.
 27. **No patient/booking IDs in socket events:** Socket rooms are keyed only by doctor and date, so broadcasting private identifiers would leak who booked a slot to other viewers. Events are only cache-invalidation hints; clients refetch authoritative data over authenticated REST.
 28. **Redis adapter for Socket.io:** Without the pub/sub adapter, running 2 API instances means a hold committed on instance A never notifies a client connected to instance B. Installing it now keeps horizontal scaling seamless.
 29. **Graceful shutdown order:** `HTTP → sockets → workers → queues → email → Redis → MongoDB`. Stopping inbound traffic first prevents new requests/jobs, draining workers finishes in-flight Mongo writes before DB connections close, and closing all handles avoids open-handle leaks.
+30. **In-memory access token:** Any XSS script can read `localStorage` or `sessionStorage`. Keeping the short-lived access token only in JS memory while storing the opaque refresh token in an `HttpOnly`, `SameSite=Strict` cookie shrinks token-theft risk dramatically.
+31. **Single-flight + Web Locks:** `refreshPromise` deduplicates parallel `401` retries within one tab. Web Locks (`navigator.locks.request`) serializes refreshes *across* tabs so two tabs don't send the same rotated refresh cookie and trigger `REFRESH_TOKEN_REUSED` family revocation.
+32. **Server-offset countdown:** Every `BookingDto` returns `serverTime`. `computeServerOffsetMs(serverTime)` adjusts `Date.now()` by `serverMs - clientMs`, so the displayed countdown matches the backend deadline even if the client clock is skewed.
+33. **Patch vs. refetch:** A held/confirmed slot can safely be removed from the visible list immediately. A *released* slot may no longer be bookable (past min-lead time, doctor suspended, or new override added), and reconnect may have missed events — refetching keeps the UI authoritative.
+34. **Immediate expiry banner on socket release:** BullMQ's `slot:released` (`reason: 'EXPIRED'`) can arrive and invalidate `my-active-holds` before `CountdownTimer`'s 250ms interval fires `onExpire`. Updating the notice directly inside `handleSlotReleased` prevents a stale `"Slot held!"` banner.
