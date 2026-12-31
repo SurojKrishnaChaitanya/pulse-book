@@ -17,7 +17,7 @@ export default tseslint.config(
     languageOptions: {
       parserOptions: {
         projectService: {
-          allowDefaultProject: ['eslint.config.js'],
+          allowDefaultProject: ['eslint.config.js', 'load-tests/*.js'],
         },
         tsconfigRootDir: import.meta.dirname,
       },
@@ -41,7 +41,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['eslint.config.js'],
+    files: ['eslint.config.js', 'load-tests/*.js'],
     ...tseslint.configs.disableTypeChecked,
   },
 );

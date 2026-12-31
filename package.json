@@ -22,8 +22,12 @@
     "test:unit": "npm run test:unit --workspace=backend && npm run test --workspace=frontend",
     "test:integration": "npm run test:integration --workspace=backend",
     "test:e2e": "npm run test:e2e --workspace=frontend",
+    "test:load": "k6 run load-tests/hold-race.js",
     "db:indexes": "npm run db:indexes --workspace=backend",
     "seed:admin": "npm run seed:admin --workspace=backend",
+    "seed:load": "npm run seed:load --workspace=backend",
+    "start:load": "npm run start:load --workspace=backend",
+    "bench:explain": "npm run bench:explain --workspace=backend",
     "verify:duplicates": "npm run verify:duplicates --workspace=backend"
   },
   "devDependencies": {

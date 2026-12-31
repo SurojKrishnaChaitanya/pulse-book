@@ -69,8 +69,9 @@ export async function findDuplicatesAndOverlaps(): Promise<DuplicateVerification
 async function main(): Promise<void> {
   const env = getEnv();
   const logger = createLogger({ level: env.LOG_LEVEL, nodeEnv: env.NODE_ENV });
+  const targetUri = process.env.VERIFY_MONGODB_URI ?? env.MONGODB_URI;
 
-  await connectMongo({ uri: env.MONGODB_URI, autoIndex: false, logger });
+  await connectMongo({ uri: targetUri, autoIndex: false, logger });
   try {
     const report = await findDuplicatesAndOverlaps();
     logger.info(report, 'Duplicate and overlap verification complete');
