@@ -16,7 +16,7 @@ import { createApiRouter } from './routes/index.js';
 import { createAdminService } from './services/admin.service.js';
 import { createAuthService } from './services/auth.service.js';
 import { createAvailabilityService } from './services/availability.service.js';
-import { createBookingService, type AuditWriter } from './services/booking.service.js';
+import { createBookingService, type AuditWriter, type BookingService } from './services/booking.service.js';
 import { createDoctorService } from './services/doctor.service.js';
 import { createIdempotencyService } from './services/idempotency.service.js';
 import { createRedisSlotLockService, type SlotLockService } from './services/lock.service.js';
@@ -36,6 +36,7 @@ export interface AppDeps {
   eventPublisher?: EventPublisher;
   jobScheduler?: JobScheduler;
   auditWriter?: AuditWriter;
+  bookingService?: BookingService;
 }
 
 export function createApp(deps: AppDeps): Express {
@@ -92,15 +93,17 @@ export function createApp(deps: AppDeps): Express {
   const adminService = createAdminService();
   const lockService = deps.lockService ?? createRedisSlotLockService(redis, env.REDIS_KEY_PREFIX);
   const idempotencyService = createIdempotencyService(redis, env);
-  const bookingService = createBookingService({
-    env,
-    clock,
-    logger,
-    lockService,
-    eventPublisher: deps.eventPublisher ?? noopEventPublisher,
-    jobScheduler: deps.jobScheduler ?? noopJobScheduler,
-    ...(deps.auditWriter !== undefined ? { auditWriter: deps.auditWriter } : {}),
-  });
+  const bookingService =
+    deps.bookingService ??
+    createBookingService({
+      env,
+      clock,
+      logger,
+      lockService,
+      eventPublisher: deps.eventPublisher ?? noopEventPublisher,
+      jobScheduler: deps.jobScheduler ?? noopJobScheduler,
+      ...(deps.auditWriter !== undefined ? { auditWriter: deps.auditWriter } : {}),
+    });
 
   app.use(
     API_V1_PREFIX,

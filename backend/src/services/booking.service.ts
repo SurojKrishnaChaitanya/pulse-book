@@ -15,6 +15,7 @@ import {
   findBookingByPatientAndHoldKey,
   findOverdueHoldsOverlapping,
   listBookings as listBookingsRepo,
+  saveReminderJobIds,
 } from '../repositories/booking.repository.js';
 import {
   bumpVerifiedDoctorBookingSeq,
@@ -527,10 +528,11 @@ export function createBookingService(deps: BookingServiceDeps) {
         logger.warn({ err, bookingId }, 'Failed to remove hold-expiry job');
       }
       try {
-        await jobScheduler.scheduleReminders({
+        const jobIds = await jobScheduler.scheduleReminders({
           id: bookingId,
           startTime: txState.booking.startTime,
         });
+        await saveReminderJobIds(bookingId, jobIds);
       } catch (err) {
         logger.warn({ err, bookingId }, 'Failed to schedule reminders');
       }

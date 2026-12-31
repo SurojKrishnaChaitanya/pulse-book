@@ -332,3 +332,62 @@ export async function aggregateBookingMetrics(
     cancelledCount: bookingsByStatus.CANCELLED,
   };
 }
+
+export async function saveReminderJobIds(
+  bookingId: string | Types.ObjectId,
+  jobIds: { t24h?: string; t1h?: string },
+): Promise<void> {
+  const updates: Record<string, string> = {};
+  if (jobIds.t24h !== undefined) {
+    updates['reminderJobIds.t24h'] = jobIds.t24h;
+  }
+  if (jobIds.t1h !== undefined) {
+    updates['reminderJobIds.t1h'] = jobIds.t1h;
+  }
+  if (Object.keys(updates).length === 0) {
+    return;
+  }
+  await Booking.updateOne({ _id: bookingId }, { $set: updates }).exec();
+}
+
+export async function markReminderSent(
+  bookingId: string | Types.ObjectId,
+  kind: 't24h' | 't1h',
+  sentAt: Date,
+): Promise<boolean> {
+  const field = `remindersSentAt.${kind}`;
+  const res = await Booking.updateOne(
+    { _id: bookingId, [field]: { $exists: false } },
+    { $set: { [field]: sentAt } },
+  ).exec();
+  return res.modifiedCount > 0;
+}
+
+export async function findOverdueHolds(now: Date, limit = 100): Promise<IBooking[]> {
+  return Booking.find({
+    status: 'HELD',
+    holdExpiresAt: { $lte: now },
+  })
+    .sort({ holdExpiresAt: 1 })
+    .limit(limit)
+    .lean<IBooking[]>()
+    .exec();
+}
+
+export async function findConfirmedBookingsNeedingReminders(
+  now: Date,
+  limit = 100,
+): Promise<IBooking[]> {
+  return Booking.find({
+    status: 'CONFIRMED',
+    startTime: { $gt: now },
+    $or: [
+      { 'remindersSentAt.t24h': { $exists: false } },
+      { 'remindersSentAt.t1h': { $exists: false } },
+    ],
+  })
+    .sort({ startTime: 1 })
+    .limit(limit)
+    .lean<IBooking[]>()
+    .exec();
+}
