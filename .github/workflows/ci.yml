@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lint, Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # Safe test-only environment variables (no production secrets).
+    env:
+      NODE_ENV: test
+      PORT: '4000'
+      MONGODB_URI: mongodb://localhost:27017/pulsebook_test?replicaSet=rs0
+      TEST_MONGODB_URI: mongodb://localhost:27017/pulsebook_test?replicaSet=rs0
+      REDIS_URL: redis://localhost:6379
+      TEST_REDIS_URL: redis://localhost:6379
+      REDIS_KEY_PREFIX: 'pb:test:'
+      JWT_ACCESS_SECRET: ci-test-only-jwt-access-secret-min-32-chars
+      JWT_ACCESS_TTL: 15m
+      REFRESH_TOKEN_TTL_DAYS: '7'
+      COOKIE_SECURE: 'false'
+      CORS_ORIGINS: http://localhost:5173
+      TRUST_PROXY: '0'
+      LOG_LEVEL: warn
+      HOLD_TTL_SECONDS: '300'
+      CANCELLATION_WINDOW_MINUTES: '120'
+      BOOKING_MIN_LEAD_MINUTES: '10'
+      BOOKING_MAX_ADVANCE_DAYS: '60'
+      IDEMPOTENCY_TTL_SECONDS: '86400'
+      IDEMPOTENCY_LOCK_TTL_SECONDS: '30'
+      SWEEPER_INTERVAL_MS: '60000'
+      RATE_LIMIT_WINDOW_MS: '60000'
+      RATE_LIMIT_GLOBAL_MAX: '300'
+      RATE_LIMIT_AUTH_MAX: '10'
+      RATE_LIMIT_BOOKING_MAX: '20'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js from .nvmrc
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Start MongoDB replica set (rs0) and Redis
+        run: |
+          docker compose up -d --wait
+          docker compose ps
+
+      - name: Build database indexes
+        run: npm run db:indexes
+
+      - name: Run unit and integration tests
+        run: npm test
+
+      - name: Build backend and frontend
+        run: npm run build
+
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop services
+        if: always()
+        run: docker compose down -v

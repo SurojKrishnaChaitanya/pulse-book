@@ -1,6 +1,6 @@
 # PulseBook — Codebase & Interview Walkthrough
 
-This guide covers every **completed** phase of PulseBook (**Phase 1 through Phase 6**). Everything described as built has been verified directly against the current source files and test suite. Anything planned for Phase 7 is explicitly marked **"Not built yet"**.
+This guide covers every **completed** phase of PulseBook (**Phase 1 through Phase 7**). Everything described as built has been verified directly against the current source files and test suite. (Human GitHub Actions run and live cloud deployment remain manual steps.)
 
 > Note: On disk, the technical specification file is currently named `Project (1).md` (referenced as `Project.md` in `PLAN.md` and `build.md`).
 
@@ -47,8 +47,8 @@ flowchart LR
 | **Phase 3**: High-Concurrency Booking Core | Completed & signed off | Redis slot lock (`SET NX EX` + compare-and-delete Lua), Redis-backed idempotency service + booking-level crash recovery, pure `bookingStateMachine.ts`, transactional `hold`/`confirm`/`cancel`/`complete`/`no-show`/`expireHold` with `bookingSeq` guard and lazy expiry, role-scoped booking queries, admin audit log & metrics endpoints, `verify:duplicates` script. |
 | **Phase 4**: Background Workers & Real-Time Sync | Completed & signed off | BullMQ queues (`hold-expiry`, `reminders`, `maintenance` sweeper via `upsertJobScheduler`), all 3 workers with retries/backoff and graceful shutdown, Nodemailer transport (Ethereal in dev, in-memory in tests), Socket.io server with JWT handshake auth, room validation (max 10 rooms), `@socket.io/redis-adapter`, real `createSocketEventPublisher` and `createBullJobScheduler` wired into `server.ts`. |
 | **Phase 5**: React Frontend & Playwright E2E | Completed & signed off | React 19 + Vite 8 + React Router 8 + TanStack Query 5 + Tailwind v4 SPA with in-memory access token, single-flight + Web Locks refresh, Patient/Doctor/Admin role-guarded dashboards, keyboard-accessible timezone-aware slot picker, server-offset countdown restored across reloads, live Socket.io updates, 4 frontend unit test files, and 5 Playwright E2E tests (Chromium, 1 worker, `pulsebook_e2e_test`). |
-| **Phase 6**: k6 load tests & `.explain()` benchmarks | Automated complete, awaiting human sign-off | `backend/scripts/localGuard.ts`, `seed-load.ts`, `load-server.ts`, `bench-explain.ts`, `load-tests/hold-race.js`, `load-tests/slot-discovery.js`, `VERIFY_MONGODB_URI` support in `verify-duplicates.ts`, and `docs/benchmarks.md`. Verified with k6 v2.4.0 (`3 ×` clean warmed hold-race runs + cold Run 1 transparently recorded), `slot-discovery.js`, and 100k-booking `.explain('executionStats')` (all 4 queries ratio `1.00`, 0 `COLLSCAN`). |
-| **Phase 7**: GitHub Actions CI & deployment docs | **Not built yet** | `docker-compose.yml` exists for future CI; `.github/workflows/ci.yml` and `docs/deployment.md` are not built yet. |
+| **Phase 6**: k6 load tests & `.explain()` benchmarks | Completed & signed off | `backend/scripts/localGuard.ts`, `seed-load.ts`, `load-server.ts`, `bench-explain.ts`, `load-tests/hold-race.js`, `load-tests/slot-discovery.js`, `VERIFY_MONGODB_URI` support in `verify-duplicates.ts`, and `docs/benchmarks.md`. Verified with k6 v2.4.0 (`3 ×` clean warmed hold-race runs + cold Run 1 transparently recorded), `slot-discovery.js`, and 100k-booking `.explain('executionStats')` (all 4 queries ratio `1.00`, 0 `COLLSCAN`). |
+| **Phase 7**: GitHub Actions CI, deployment guide & README | Automated complete, awaiting human Actions/deploy/sign-off | `.github/workflows/ci.yml` (Node from `.nvmrc`, `docker compose up -d --wait`, `db:indexes`, `lint`, `typecheck`, `test`, `build`), `docs/deployment.md` (Atlas, Upstash Redis, Render/Railway, Vercel `/api/*` rewrite, direct Socket.io URL, smoke test), and `README.md` (architecture, 4-layer protection, state machine, measured benchmarks, local setup with/without Docker). |
 
 ---
 
@@ -456,6 +456,9 @@ All test names below match the actual `it('...')` descriptions in `backend/src/t
 - `load-tests/hold-race.js` — k6 v2.4.0 100-VU synchronized hold-race script (`1 × 201`, `99 × 409`, `0` unexpected, `p(95) < 500 ms`).
 - `load-tests/slot-discovery.js` — k6 v2.4.0 10-VU 15s 7-day slot discovery script (`rate == 0` failures, `p(95) < 250 ms`).
 - `docs/benchmarks.md` — measured Phase 6 machine specs, dataset sizes, k6 cold/warmed race tables, slot discovery, and `.explain()` results.
+- `.github/workflows/ci.yml` — GitHub Actions CI pipeline (Node from `.nvmrc`, `docker compose up -d --wait`, safe test-only env vars, `db:indexes`, `lint`, `typecheck`, `test`, `build`).
+- `docs/deployment.md` — production deployment guide (Atlas M0 limits, Upstash `noeviction` + BullMQ quota, Render/Railway SMTP & sleep caveats, Vercel `/api/*` rewrite, direct `VITE_SOCKET_URL`, `TRUST_PROXY`, smoke test).
+- `README.md` — public repository overview (architecture diagram, double-booking layers, booking state machine, measured benchmarks, local setup with/without Docker, trade-offs; zero links to gitignored docs).
 
 ### Backend entry, config & scripts
 - `backend/src/server.ts` — connects MongoDB & Redis, starts HTTP listener, handles graceful `SIGINT`/`SIGTERM` shutdown.
@@ -581,6 +584,12 @@ Try answering each question out loud before checking the answers at the bottom.
 39. Why does `bench-explain.ts` fail on `docsExamined / returned > 1.5` in addition to checking for `COLLSCAN`?
 40. What prevents `seed-load.ts` and `bench-explain.ts` from accidentally wiping a staging or production database?
 
+### Phase 7: CI, Deployment & Documentation
+41. Why does Vercel rewrite `/api/*` to the backend while Socket.io connects directly to `VITE_SOCKET_URL`?
+42. Why can't GitHub Actions use simple service containers for MongoDB in PulseBook?
+43. Why must `TRUST_PROXY` be set accurately behind Vercel + Render/Railway?
+44. What breaks if you deploy PulseBook on Render Free or Railway Free/Trial/Hobby with default Nodemailer SMTP settings?
+
 ---
 
 ### Answers
@@ -625,3 +634,7 @@ Try answering each question out loud before checking the answers at the bottom.
 38. **Cold-start latency shift:** Before the first `POST /bookings/hold` burst, V8 hadn't JIT-compiled the route/Zod/booking handlers, Redis hadn't loaded the Lua scripts (`rate-limit-redis`, idempotency, lock), and Mongoose hadn't opened its connection pool. Even `min` shifted from `254 ms` down to `68–123 ms` once warmed.
 39. **Ratio gate beyond `COLLSCAN`:** A query can use an index (`IXSCAN`) and still be inefficient (scanning thousands of non-matching keys/documents before filtering). Requiring `docsExamined / returned <= 1.5` proves the index selectivity matches the query shape.
 40. **Local URI safety guard:** `assertLocalMongoUri` rejects `mongodb+srv://` and any host outside `localhost`/`127.0.0.1`/`::1`/`[::1]`, and both scripts assert `mongoose.connection.name` equals `pulsebook_load` / `pulsebook_bench` before deleting or inserting anything.
+41. **Vercel `/api/*` rewrite vs. direct Socket.io:** Refresh tokens use an `HttpOnly`, `SameSite=Strict` cookie scoped to `/api/v1/auth`, which browsers won't send cross-site. Rewriting `/api/*` keeps REST first-party, while Socket.io authenticates with the in-memory JWT in `auth: { token }` and connects straight to the persistent backend host.
+42. **Why `docker-compose.yml` in CI:** GitHub Actions `services:` containers cannot easily pass custom `--replSet rs0` flags or run an `rs.initiate()` healthcheck. `docker compose up -d --wait` starts MongoDB 8.0 as primary `rs0` plus Redis 7.4 with `noeviction`.
+43. **`TRUST_PROXY` accuracy:** Without `TRUST_PROXY`, Express sees the reverse proxy's internal IP instead of the client IP (breaking per-IP rate limiting). Setting it too high lets clients spoof `X-Forwarded-For`.
+44. **Free-tier SMTP blocks:** Render Free and Railway Free/Trial/Hobby block outbound ports `25`, `465`, and `587`, causing SMTP reminder jobs to time out. Production free tiers require an HTTPS email API (port `443`) or upgrading to a paid tier that allows `465`/`587`.

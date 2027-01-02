@@ -242,6 +242,17 @@ describe('Phase 4 BullMQ workers (hold-expiry, sweeper, reminders)', () => {
       return doc?.status === 'EXPIRED' ? doc : null;
     }, 8_000);
 
+    // Post-commit side effects (doctorTimezone lookup, Redis lock release, slot:released emit)
+    // run strictly after the MongoDB transaction commits, so wait for the event before asserting.
+    await waitFor(
+      () =>
+        Promise.resolve(
+          releasedEvents.some((e) => e.startTime === slotStart && e.reason === 'EXPIRED'),
+        ),
+      5_000,
+      50,
+    );
+
     expect(expired.status).toBe('EXPIRED');
     const lockKey = createRedisKeys(WORKER_REDIS_PREFIX).slotLock(doctorId, slotStart);
     expect(await redis.get(lockKey)).toBeNull();
